@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { shouldShowAntigravityQuotaAvailable } from '@/features/quota/providers/antigravity/labels';
 import { buildTimelineLane } from '@/features/quota/quotaTimelineModel';
 import { buildAntigravityQuotaGroups } from '@/utils/quota/builders';
 import { ANTIGRAVITY_REQUEST_HEADERS, buildAntigravityUserAgent } from '@/utils/quota/constants';
@@ -96,6 +97,39 @@ describe('Antigravity quota groups', () => {
     ]);
   });
 
+  test('reads a disabled bucket as spent even when it reports a full fraction', () => {
+    const [group] = buildAntigravityQuotaGroups({
+      groups: [
+        {
+          displayName: 'Gemini Models',
+          buckets: [
+            { bucketId: 'gemini-weekly', window: 'weekly', resetTime: '2026-12-08T06:04:35Z' },
+            { bucketId: 'gemini-5h', window: '5h', disabled: true, remainingFraction: 1 },
+          ],
+        },
+      ],
+    });
+    expect(group.buckets.map((bucket) => [bucket.id, bucket.remainingFraction])).toEqual([
+      ['gemini-5h', 0],
+      ['gemini-weekly', 0],
+    ]);
+    for (const bucket of group.buckets) {
+      expect(shouldShowAntigravityQuotaAvailable(bucket, group.buckets)).toBe(false);
+    }
+  });
+
+  test('does not take an unreadable reset time as proof of a spent bucket', () => {
+    const groups = buildAntigravityQuotaGroups({
+      groups: [
+        {
+          displayName: 'Gemini Models',
+          buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', resetTime: 'soon' }],
+        },
+      ],
+    });
+    expect(groups).toEqual([]);
+  });
+
   test('drops a bucket with no reading at all', () => {
     const groups = buildAntigravityQuotaGroups({
       groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly' }] }],
@@ -122,15 +156,93 @@ describe('Antigravity quota groups', () => {
   });
 });
 
+describe('Antigravity quota available label', () => {
+  test('shows on a full bucket and not on a part-used one', () => {
+    const [gemini, claudeGpt] = buildAntigravityQuotaGroups({
+      groups: [geminiGroup, claudeGptGroup],
+    });
+    expect(
+      gemini.buckets.map((bucket) => shouldShowAntigravityQuotaAvailable(bucket, gemini.buckets))
+    ).toEqual([false, false]);
+    expect(
+      claudeGpt.buckets.map((bucket) =>
+        shouldShowAntigravityQuotaAvailable(bucket, claudeGpt.buckets)
+      )
+    ).toEqual([true, true]);
+  });
+});
+
 describe('Antigravity timeline lane', () => {
-  const lane = (groups: Parameters<typeof buildAntigravityQuotaGroups>[0]['groups']) =>
+  const lane = (
+    groups: Parameters<typeof buildAntigravityQuotaGroups>[0]['groups'],
+    maxPeriodHours = 336
+  ) =>
     buildTimelineLane({
       name: 'antigravity-a.json',
       displayName: 'a',
       provider: 'antigravity',
       quota: { status: 'success', groups: buildAntigravityQuotaGroups({ groups }) },
-      maxPeriodHours: 336,
+      maxPeriodHours,
     });
+
+  test('draws the group whose window fits the view when Gemini has none that does', () => {
+    // Gemini's 5-hour window rolled over idle, so it carries no reset time.
+    const geminiWithoutShortWindow = {
+      ...geminiGroup,
+      buckets: [
+        geminiGroup.buckets[0],
+        { bucketId: 'gemini-5h', window: '5h', remainingFraction: 1 },
+      ],
+    };
+    const tickingClaudeGpt = {
+      ...claudeGptGroup,
+      buckets: [
+        { ...claudeGptGroup.buckets[0], remainingFraction: 0.8, resetTime: '2026-12-09T00:00:00Z' },
+        { ...claudeGptGroup.buckets[1], remainingFraction: 0.4, resetTime: '2026-12-03T22:00:00Z' },
+      ],
+    };
+    const result = lane([geminiWithoutShortWindow, tickingClaudeGpt], 5);
+
+    expect(result.periodHours).toBe(5);
+    expect(result.anchorMs).toBe(Date.parse('2026-12-03T22:00:00Z'));
+    expect(result.remaining).toBe(40);
+  });
+
+  test('draws the Gemini 5-hour window in the session view when both groups have one', () => {
+    const tickingClaudeGpt = {
+      ...claudeGptGroup,
+      buckets: claudeGptGroup.buckets.map((bucket) => ({
+        ...bucket,
+        remainingFraction: 0.2,
+        resetTime: '2026-12-03T22:00:00Z',
+      })),
+    };
+    const result = lane([tickingClaudeGpt, geminiGroup], 5);
+
+    expect(result.periodHours).toBe(5);
+    expect(result.anchorMs).toBe(Date.parse('2026-12-03T23:04:35Z'));
+    expect(result.remaining).toBe(97);
+  });
+
+  test('prefers a week over 5-hour slivers when Gemini has no dated week', () => {
+    const geminiWithoutWeek = {
+      ...geminiGroup,
+      buckets: [
+        { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 1 },
+        geminiGroup.buckets[1],
+      ],
+    };
+    const tickingClaudeGpt = {
+      ...claudeGptGroup,
+      buckets: [
+        { ...claudeGptGroup.buckets[0], remainingFraction: 0.8, resetTime: '2026-12-09T00:00:00Z' },
+      ],
+    };
+    const result = lane([geminiWithoutWeek, tickingClaudeGpt]);
+
+    expect(result.periodHours).toBe(168);
+    expect(result.remaining).toBe(80);
+  });
 
   test('draws the Gemini group when the Claude and GPT group is ticking too', () => {
     const tickingClaudeGpt = {

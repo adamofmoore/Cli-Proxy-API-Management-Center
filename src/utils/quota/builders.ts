@@ -68,16 +68,20 @@ function antigravityPeriodHours(window: string | undefined): number | null {
 /**
  * Remaining fraction of one bucket, or null when the bucket carries no reading.
  *
+ * A disabled bucket has nothing left to use whatever fraction it reports: once
+ * the weekly limit is spent, Cloud Code disables the 5-hour bucket and leaves
+ * its fraction at 1.
+ *
  * Cloud Code serializes with protojson, which omits a float at its default of
  * zero, so a spent bucket arrives with no `remainingFraction` at all. A reset
- * time or `disabled: true` on the same bucket is what tells it apart from a
- * bucket that was never reported.
+ * time on the same bucket is what tells it apart from a bucket that was never
+ * reported.
  */
 function antigravityRemainingFraction(bucket: AntigravityQuotaSummaryBucketPayload): number | null {
+  if (bucket.disabled === true) return 0;
   const raw = bucket.remainingFraction ?? bucket.remaining_fraction;
   if (raw !== undefined && raw !== null) return normalizeQuotaFraction(raw);
-  const hasReset = normalizeStringValue(bucket.resetTime ?? bucket.reset_time) !== null;
-  return hasReset || bucket.disabled === true ? 0 : null;
+  return resolveResetMs([bucket.resetTime ?? bucket.reset_time]) !== null ? 0 : null;
 }
 
 /** Gemini is Antigravity's own model family, so its group leads the card. */
