@@ -18,6 +18,7 @@ export interface AntigravityQuotaSummaryBucketPayload {
   reset_time?: string;
   remainingFraction?: number | string;
   remaining_fraction?: number | string;
+  disabled?: boolean;
   description?: string;
 }
 

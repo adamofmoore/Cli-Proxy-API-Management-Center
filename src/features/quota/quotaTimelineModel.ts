@@ -441,11 +441,15 @@ export function buildTimelineLane(input: TimelineLaneInput): TimelineLane {
   }
 
   if (provider === 'antigravity') {
-    // Buckets live one level down, inside groups, and the groups are a display
-    // concern the chart doesn't care about — flatten them.
-    const buckets = ((quota as { groups?: { buckets?: AntigravityBucketLike[] }[] }).groups ?? [])
-      .flatMap((group) => group.buckets ?? [])
-      .filter((bucket) => typeof bucket.resetAtMs === 'number');
+    // Each group (Gemini, Claude and GPT) has its own windows under the same
+    // labels, so a lane draws one group: the first with a window to draw.
+    // Groups arrive Gemini first.
+    const buckets =
+      ((quota as { groups?: { buckets?: AntigravityBucketLike[] }[] }).groups ?? [])
+        .map((group) =>
+          (group.buckets ?? []).filter((bucket) => typeof bucket.resetAtMs === 'number')
+        )
+        .find((groupBuckets) => groupBuckets.length > 0) ?? [];
     const chosen = pickLaneWindow(buckets, maxPeriodHours);
     if (!chosen) return empty;
 
