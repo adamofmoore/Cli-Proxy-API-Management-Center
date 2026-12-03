@@ -92,6 +92,20 @@ function isAntigravityGeminiGroup(group: AntigravityQuotaGroup): boolean {
   );
 }
 
+/**
+ * The groups the panel keeps for an Antigravity credential: Gemini alone when
+ * Cloud Code reports it, every group when it does not.
+ *
+ * Gemini is what an Antigravity seat is used for; the Claude and GPT group
+ * only doubles the height of the card.
+ */
+export function selectAntigravityQuotaGroups(
+  groups: AntigravityQuotaGroup[]
+): AntigravityQuotaGroup[] {
+  const gemini = groups.filter(isAntigravityGeminiGroup);
+  return gemini.length > 0 ? gemini : groups;
+}
+
 export function buildAntigravityQuotaGroups(
   payload: AntigravityQuotaSummaryPayload
 ): AntigravityQuotaGroup[] {
