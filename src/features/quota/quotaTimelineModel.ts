@@ -441,12 +441,33 @@ export function buildTimelineLane(input: TimelineLaneInput): TimelineLane {
   }
 
   if (provider === 'antigravity') {
-    // Buckets live one level down, inside groups, and the groups are a display
-    // concern the chart doesn't care about — flatten them.
-    const buckets = ((quota as { groups?: { buckets?: AntigravityBucketLike[] }[] }).groups ?? [])
-      .flatMap((group) => group.buckets ?? [])
-      .filter((bucket) => typeof bucket.resetAtMs === 'number');
-    const chosen = pickLaneWindow(buckets, maxPeriodHours);
+    // Each group (Gemini, Claude and GPT) has its own windows under the same
+    // labels, so a lane draws one group. A group whose window fits the view
+    // beats one whose window does not, then the longer window wins. Groups
+    // arrive Gemini first, and the earlier group keeps a tie.
+    const periodOf = (bucket: AntigravityBucketLike) =>
+      typeof bucket.periodHours === 'number' && bucket.periodHours > 0 ? bucket.periodHours : 0;
+    const fitsView = (bucket: AntigravityBucketLike) =>
+      maxPeriodHours === undefined || periodOf(bucket) <= maxPeriodHours;
+    let buckets: AntigravityBucketLike[] = [];
+    let chosen: AntigravityBucketLike | null = null;
+    for (const group of (quota as { groups?: { buckets?: AntigravityBucketLike[] }[] }).groups ??
+      []) {
+      const groupBuckets = (group.buckets ?? []).filter(
+        (bucket) => typeof bucket.resetAtMs === 'number'
+      );
+      const groupChosen = pickLaneWindow(groupBuckets, maxPeriodHours);
+      if (!groupChosen) continue;
+      const better =
+        chosen === null ||
+        (fitsView(groupChosen) !== fitsView(chosen)
+          ? fitsView(groupChosen)
+          : periodOf(groupChosen) > periodOf(chosen));
+      if (better) {
+        buckets = groupBuckets;
+        chosen = groupChosen;
+      }
+    }
     if (!chosen) return empty;
 
     // Antigravity reports the fraction REMAINING, not percent used.

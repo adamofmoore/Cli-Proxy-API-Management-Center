@@ -5,6 +5,7 @@
 import type {
   AntigravityQuotaBucket,
   AntigravityQuotaGroup,
+  AntigravityQuotaSummaryBucketPayload,
   AntigravityQuotaSummaryPayload,
   KimiUsagePayload,
   KimiUsageDetail,
@@ -64,6 +65,33 @@ function antigravityPeriodHours(window: string | undefined): number | null {
   }
 }
 
+/**
+ * Remaining fraction of one bucket, or null when the bucket carries no reading.
+ *
+ * A disabled bucket has nothing left to use whatever fraction it reports: once
+ * the weekly limit is spent, Cloud Code disables the 5-hour bucket and leaves
+ * its fraction at 1.
+ *
+ * Cloud Code serializes with protojson, which omits a float at its default of
+ * zero, so a spent bucket arrives with no `remainingFraction` at all. A reset
+ * time on the same bucket is what tells it apart from a bucket that was never
+ * reported.
+ */
+function antigravityRemainingFraction(bucket: AntigravityQuotaSummaryBucketPayload): number | null {
+  if (bucket.disabled === true) return 0;
+  const raw = bucket.remainingFraction ?? bucket.remaining_fraction;
+  if (raw !== undefined && raw !== null) return normalizeQuotaFraction(raw);
+  return resolveResetMs([bucket.resetTime ?? bucket.reset_time]) !== null ? 0 : null;
+}
+
+/** Gemini is Antigravity's own model family, so its group leads the card. */
+function isAntigravityGeminiGroup(group: AntigravityQuotaGroup): boolean {
+  return (
+    group.buckets.some((bucket) => bucket.id.toLowerCase().startsWith('gemini-')) ||
+    group.label.toLowerCase().includes('gemini')
+  );
+}
+
 export function buildAntigravityQuotaGroups(
   payload: AntigravityQuotaSummaryPayload
 ): AntigravityQuotaGroup[] {
@@ -78,9 +106,7 @@ export function buildAntigravityQuotaGroups(
       const buckets = Array.isArray(group.buckets) ? group.buckets : [];
       const parsedBuckets = buckets
         .map((bucket, bucketIndex): AntigravityQuotaBucket | null => {
-          const remainingFraction = normalizeQuotaFraction(
-            bucket.remainingFraction ?? bucket.remaining_fraction
-          );
+          const remainingFraction = antigravityRemainingFraction(bucket);
           if (remainingFraction === null) return null;
 
           const window = normalizeStringValue(bucket.window) ?? undefined;
@@ -119,7 +145,8 @@ export function buildAntigravityQuotaGroups(
         buckets: parsedBuckets,
       };
     })
-    .filter((group): group is AntigravityQuotaGroup => group !== null);
+    .filter((group): group is AntigravityQuotaGroup => group !== null)
+    .sort((a, b) => Number(isAntigravityGeminiGroup(b)) - Number(isAntigravityGeminiGroup(a)));
 }
 
 function toInt(value: unknown): number | null {
