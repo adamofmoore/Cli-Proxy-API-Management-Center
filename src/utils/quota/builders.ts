@@ -92,20 +92,6 @@ function isAntigravityGeminiGroup(group: AntigravityQuotaGroup): boolean {
   );
 }
 
-/**
- * The groups the panel keeps for an Antigravity credential: Gemini alone when
- * Cloud Code reports it, every group when it does not.
- *
- * Gemini is what an Antigravity seat is used for; the Claude and GPT group
- * only doubles the height of the card.
- */
-export function selectAntigravityQuotaGroups(
-  groups: AntigravityQuotaGroup[]
-): AntigravityQuotaGroup[] {
-  const gemini = groups.filter(isAntigravityGeminiGroup);
-  return gemini.length > 0 ? gemini : groups;
-}
-
 export function buildAntigravityQuotaGroups(
   payload: AntigravityQuotaSummaryPayload
 ): AntigravityQuotaGroup[] {
@@ -161,6 +147,38 @@ export function buildAntigravityQuotaGroups(
     })
     .filter((group): group is AntigravityQuotaGroup => group !== null)
     .sort((a, b) => Number(isAntigravityGeminiGroup(b)) - Number(isAntigravityGeminiGroup(a)));
+}
+
+function reportsAntigravityGemini(payload: AntigravityQuotaSummaryPayload): boolean {
+  const groups = Array.isArray(payload.groups) ? payload.groups : [];
+  return groups.some((group) => {
+    const label = normalizeStringValue(group.displayName ?? group.display_name) ?? '';
+    const buckets = Array.isArray(group.buckets) ? group.buckets : [];
+    return (
+      label.toLowerCase().includes('gemini') ||
+      buckets.some((bucket) =>
+        (normalizeStringValue(bucket.bucketId ?? bucket.bucket_id) ?? '')
+          .toLowerCase()
+          .startsWith('gemini-')
+      )
+    );
+  });
+}
+
+/**
+ * The groups the panel keeps for an Antigravity credential: Gemini alone when
+ * Cloud Code reports it, every group when it does not.
+ *
+ * Gemini is what an Antigravity seat is used for; the Claude and GPT group
+ * only doubles the height of the card. Whether Gemini is reported is read off
+ * the payload, so a Gemini group with no readable bucket leaves nothing to
+ * show instead of passing the Claude and GPT group off as the seat's quota.
+ */
+export function buildAntigravityPanelGroups(
+  payload: AntigravityQuotaSummaryPayload
+): AntigravityQuotaGroup[] {
+  const groups = buildAntigravityQuotaGroups(payload);
+  return reportsAntigravityGemini(payload) ? groups.filter(isAntigravityGeminiGroup) : groups;
 }
 
 function toInt(value: unknown): number | null {

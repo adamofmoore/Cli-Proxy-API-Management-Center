@@ -5,7 +5,7 @@ import { apiCallApi } from '@/services/api/apiCall';
 import type { AuthFileItem } from '@/types';
 import { shouldShowAntigravityQuotaAvailable } from '@/features/quota/providers/antigravity/labels';
 import { buildTimelineLane } from '@/features/quota/quotaTimelineModel';
-import { buildAntigravityQuotaGroups, selectAntigravityQuotaGroups } from '@/utils/quota/builders';
+import { buildAntigravityPanelGroups, buildAntigravityQuotaGroups } from '@/utils/quota/builders';
 import { ANTIGRAVITY_REQUEST_HEADERS, buildAntigravityUserAgent } from '@/utils/quota/constants';
 
 const claudeGptGroup = {
@@ -162,28 +162,31 @@ describe('Antigravity quota groups', () => {
 
 describe('Antigravity groups the panel keeps', () => {
   test('keeps Gemini alone when it is reported', () => {
-    const groups = selectAntigravityQuotaGroups(
-      buildAntigravityQuotaGroups({ groups: [claudeGptGroup, geminiGroup] })
-    );
+    const groups = buildAntigravityPanelGroups({ groups: [claudeGptGroup, geminiGroup] });
     expect(groups.map((group) => group.label)).toEqual(['Gemini Models']);
   });
 
   test('recognises Gemini by its buckets when the name changes', () => {
-    const groups = selectAntigravityQuotaGroups(
-      buildAntigravityQuotaGroups({
-        groups: [claudeGptGroup, { ...geminiGroup, displayName: 'First-party models' }],
-      })
-    );
+    const groups = buildAntigravityPanelGroups({
+      groups: [claudeGptGroup, { ...geminiGroup, displayName: 'First-party models' }],
+    });
     expect(groups.map((group) => group.label)).toEqual(['First-party models']);
   });
 
   test('keeps every group when Gemini is not reported', () => {
-    const groups = selectAntigravityQuotaGroups(
-      buildAntigravityQuotaGroups({
-        groups: [{ ...claudeGptGroup, displayName: 'Image models' }, claudeGptGroup],
-      })
-    );
+    const groups = buildAntigravityPanelGroups({
+      groups: [{ ...claudeGptGroup, displayName: 'Image models' }, claudeGptGroup],
+    });
     expect(groups.map((group) => group.label)).toEqual(['Image models', 'Claude and GPT models']);
+  });
+
+  test('shows nothing rather than Claude and GPT when Gemini has no readable bucket', () => {
+    for (const buckets of [[], [{ bucketId: 'gemini-weekly', window: 'weekly' }]]) {
+      const groups = buildAntigravityPanelGroups({
+        groups: [{ displayName: 'Gemini Models', buckets }, claudeGptGroup],
+      });
+      expect(groups).toEqual([]);
+    }
   });
 
   test('the card loads Gemini alone from a summary that lists both groups', async () => {
