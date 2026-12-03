@@ -23,7 +23,7 @@ import {
   ANTIGRAVITY_REQUEST_HEADERS,
   normalizeStringValue,
   parseAntigravityPayload,
-  buildAntigravityQuotaGroups,
+  buildAntigravityPanelGroups,
   createStatusError,
   getStatusFromError,
   isAntigravityFile,
@@ -169,7 +169,7 @@ const fetchAntigravityQuota = async (
         continue;
       }
 
-      const groups = buildAntigravityQuotaGroups(payload);
+      const groups = buildAntigravityPanelGroups(payload);
       if (groups.length === 0) {
         lastError = t('antigravity_quota.empty_models');
         continue;
